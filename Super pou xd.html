@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Super Pou: Cuartos y Burbujas</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+    <style>
+        :root {
+            --bg-cocina: #f1c40f;
+            --bg-dormitorio: #9b59b6;
+            --bg-bano: #3498db;
+        }
+
+        body { 
+            margin: 0; background: #222; font-family: 'Arial', sans-serif; 
+            display: flex; flex-direction: column; align-items: center; height: 100vh; 
+            overflow: hidden; touch-action: none; 
+        }
+
+        /* PANTALLA PRINCIPAL */
+        #escena {
+            width: 100%; max-width: 450px; height: 75vh;
+            position: relative; transition: background 0.5s;
+            border-bottom: 8px solid #111;
+        }
+
+        /* POU */
+        #pou {
+            width: 160px; height: 140px; background: #a37346;
+            border-radius: 50% 50% 45% 45%; position: absolute;
+            top: 55%; left: 50%; transform: translate(-50%, -50%);
+            z-index: 10; transition: filter 0.3s, transform 0.1s;
+        }
+        .ojo { width: 35px; height: 40px; background: white; border-radius: 50%; position: absolute; top: 30px; transition: height 0.2s; }
+        .izq { left: 35px; } .der { right: 35px; }
+        .pupila { width: 16px; height: 16px; background: black; border-radius: 50%; position: absolute; top: 12px; left: 10px; }
+        #boca { width: 40px; height: 10px; border-bottom: 4px solid #000; border-radius: 50%; position: absolute; bottom: 35px; left: 60px; }
+
+        /* ESTADOS POU */
+        .sucio { filter: saturate(0.5) brightness(0.8); }
+        .durmiendo .ojo { height: 2px; background: #000; top: 45px; }
+        .durmiendo .pupila { display: none; }
+        .masticando #boca { height: 25px; background: #4a331f; border-radius: 50%; border: none; }
+
+        /* LUZ APAGADA */
+        #capa-oscuridad {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8); pointer-events: none; opacity: 0; transition: opacity 0.5s; z-index: 20;
+        }
+
+        /* BURBUJAS */
+        .burbuja {
+            position: absolute; background: rgba(255,255,255,0.7); border: 1px solid white;
+            border-radius: 50%; pointer-events: none; z-index: 15; animation: subir 1s forwards;
+        }
+        @keyframes subir { 
+            0% { transform: translateY(0) scale(0.5); opacity: 1; }
+            100% { transform: translateY(-50px) scale(1.2); opacity: 0; }
+        }
+
+        /* OBJETOS ARRASTRABLES Y MENÚ */
+        #estante {
+            width: 100%; max-width: 450px; height: 25vh;
+            background: #2c3e50; display: flex; justify-content: center; align-items: center; gap: 20px;
+        }
+        .item-menu { width: 70px; height: 70px; cursor: pointer; }
+        #item-flotante { position: fixed; width: 70px; height: 70px; pointer-events: none; display: none; z-index: 9999; transform: translate(-50%, -50%); }
+
+        /* UI NAVEGACION */
+        #nav { position: absolute; bottom: 10px; width: 100%; display: flex; justify-content: center; gap: 10px; z-index: 30; }
+        .btn-nav { padding: 8px 15px; border-radius: 20px; border: none; cursor: pointer; font-weight: bold; }
+
+        #stats { position: absolute; top: 15px; width: 100%; display: flex; justify-content: space-evenly; color: white; font-size: 12px; z-index: 30; }
+        .bar { width: 80px; height: 10px; background: #444; border-radius: 5px; overflow: hidden; border: 1px solid #fff; }
+        .fill { height: 100%; width: 50%; transition: width 0.3s; }
+    </style>
+</head>
+<body>
+
+    <div id="escena">
+        <div id="capa-oscuridad"></div>
+        
+        <div id="stats">
+            <div>🍔 <div class="bar"><div id="bar-hambre" class="fill" style="background: #2ecc71;"></div></div></div>
+            <div>🧼 <div class="bar"><div id="bar-aseo" class="fill" style="background: #3498db;"></div></div></div>
+            <div>⚡ <div class="bar"><div id="bar-energia" class="fill" style="background: #f1c40f;"></div></div></div>
+        </div>
+
+        <div id="pou">
+            <div class="ojo izq"><div class="pupila"></div></div>
+            <div class="ojo der"><div class="pupila"></div></div>
+            <div id="boca"></div>
+        </div>
+
+        <div id="nav">
+            <button class="btn-nav" onclick="cambiarCuarto('cocina')">COCINA</button>
+            <button class="btn-nav" onclick="cambiarCuarto('dormitorio')">CUARTO</button>
+            <button class="btn-nav" onclick="cambiarCuarto('bano')">BAÑO</button>
+        </div>
+    </div>
+
+    <div id="estante">
+        </div>
+
+    <div id="item-flotante"></div>
+
+    <script>
+        const escena = document.getElementById('escena');
+        const pou = document.getElementById('pou');
+        const estante = document.getElementById('estante');
+        const flotante = document.getElementById('item-flotante');
+        const oscuridad = document.getElementById('capa-oscuridad');
+
+        let stats = { hambre: 80, aseo: 30, energia: 50 };
+        let cuartoActual = '';
+        let luzEncendida = true;
+        let arrastrando = false;
+        let scaleItem = 1;
+        let actionTimer = null;
+
+        const items = {
+            cocina: `<svg class="item-menu" data-type="comida" viewBox="0 0 100 100"><circle cx="50" cy="55" r="40" fill="#e74c3c"/><rect x="47" y="5" width="6" height="15" fill="#5d4037"/></svg>`,
+            dormitorio: `<button class="btn-nav" onclick="toggleLuz()" style="width:100px">LUZ</button>`,
+            bano: `<svg class="item-menu" data-type="jabon" viewBox="0 0 100 100"><rect x="10" y="30" width="80" height="40" rx="10" fill="#81ecec" stroke="#fff"/></svg>`
+        };
+
+        function cambiarCuarto(c) {
+            cuartoActual = c;
+            escena.style.background = `var(--bg-${c})`;
+            estante.innerHTML = items[c];
+            
+            // Re-asignar eventos a items nuevos
+            document.querySelectorAll('.item-menu').forEach(el => {
+                el.addEventListener('pointerdown', startDrag);
+            });
+        }
+
+        function toggleLuz() {
+            luzEncendida = !luzEncendida;
+            oscuridad.style.opacity = luzEncendida ? 0 : 1;
+            pou.classList.toggle('durmiendo', !luzEncendida);
+        }
+
+        function startDrag(e) {
+            arrastrando = true;
+            scaleItem = 1;
+            flotante.innerHTML = `<svg viewBox="0 0 100 100">${e.currentTarget.innerHTML}</svg>`;
+            flotante.style.display = 'block';
+            moveItem(e.clientX, e.clientY);
+        }
+
+        window.addEventListener('pointermove', (e) => {
+            if (!arrastrando) return;
+            moveItem(e.clientX, e.clientY);
+            checkAction(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('pointerup', () => {
+            arrastrando = false;
+            flotante.style.display = 'none';
+            pou.classList.remove('masticando');
+            clearInterval(actionTimer);
+            actionTimer = null;
+        });
+
+        function moveItem(x, y) {
+            flotante.style.left = x + 'px';
+            flotante.style.top = y + 'px';
+            flotante.style.transform = `translate(-50%, -50%) scale(${scaleItem})`;
+        }
+
+        function checkAction(x, y) {
+            const r = pou.getBoundingClientRect();
+            const type = flotante.querySelector('svg').parentNode.previousElementSibling?.dataset?.type || 
+                         document.querySelector('.item-menu').dataset.type;
+
+            if (x > r.left && x < r.right && y > r.top && y < r.bottom) {
+                if (!actionTimer) {
+                    actionTimer = setInterval(() => {
+                        if (type === 'comida') {
+                            stats.hambre = Math.min(100, stats.hambre + 5);
+                            scaleItem -= 0.15;
+                            pou.classList.add('masticando');
+                            if (scaleItem < 0.2) stopAction();
+                        } else if (type === 'jabon') {
+                            stats.aseo = Math.min(100, stats.aseo + 3);
+                            crearBurbuja(x, y);
+                        }
+                        updateUI();
+                    }, 150);
+                }
+            } else {
+                stopAction();
+            }
+        }
+
+        function stopAction() {
+            clearInterval(actionTimer);
+            actionTimer = null;
+            pou.classList.remove('masticando');
+            if (scaleItem < 0.2) { arrastrando = false; flotante.style.display = 'none'; }
+        }
+
+        function crearBurbuja(x, y) {
+            const b = document.createElement('div');
+            b.className = 'burbuja';
+            const size = Math.random() * 15 + 10;
+            b.style.width = size + 'px';
+            b.style.height = size + 'px';
+            b.style.left = (x - 20 + Math.random() * 40) + 'px';
+            b.style.top = (y - 20 + Math.random() * 40) + 'px';
+            document.body.appendChild(b);
+            setTimeout(() => b.remove(), 1000);
+        }
+
+        function updateUI() {
+            document.getElementById('bar-hambre').style.width = stats.hambre + "%";
+            document.getElementById('bar-aseo').style.width = stats.aseo + "%";
+            document.getElementById('bar-energia').style.width = stats.energia + "%";
+            pou.classList.toggle('sucio', stats.aseo < 40);
+        }
+
+        // Bucle de necesidades
+        setInterval(() => {
+            if (luzEncendida) {
+                stats.hambre = Math.max(0, stats.hambre - 1);
+                stats.energia = Math.max(0, stats.energia - 1);
+            } else {
+                stats.energia = Math.min(100, stats.energia + 2);
+            }
+            stats.aseo = Math.max(0, stats.aseo - 0.5);
+            updateUI();
+        }, 2000);
+
+        cambiarCuarto('cocina');
+    </script>
+</body>
+</html>
